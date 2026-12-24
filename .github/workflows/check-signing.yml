@@ -1,0 +1,15 @@
+name: Check signing configuration
+on:
+  push:
+    branches: [qa/signing-config-4]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check repository signing password is configured
+        env:
+          SIGNING: ${{ secrets.VMESS_SIGNING_PASSWORD }}
+        run: |
+          if [[ -z "$SIGNING" ]]; then echo "Signing has not been configured"; exit 1; fi
+          if (( ${#SIGNING} < 32 )); then echo "Please use at least 32 random characters"; exit 1; fi
