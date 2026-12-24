@@ -1,0 +1,8 @@
+{
+  "notice": {"id": "welcome-4", "text": "", "until": 0},
+  "warp": [
+    {"name":"IPv4","ip":"v4","transport":"h2","sni":"chatgpt.com","fingerprint":"chrome","endpoint":""},
+    {"name":"IPv6","ip":"v6","transport":"h2","sni":"chatgpt.com","fingerprint":"chrome","endpoint":""},
+    {"name":"Auto","ip":"both","transport":"h2","sni":"auto","fingerprint":"chrome","endpoint":""}
+  ]
+}

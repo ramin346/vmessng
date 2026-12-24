@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+    paths-ignore: ["control/**", "README.md"]
 
 permissions:
   contents: read
@@ -192,11 +193,11 @@ jobs:
         (cd vmessng && bash tests/check.sh)
         cd V2rayNG
         chmod +x gradlew
-        ./gradlew :app:assemblePlaystoreDebug -PNDK_VERSION="$NDK_VERSION" --stacktrace
+        ./gradlew :app:assemblePlaystoreRelease -PNDK_VERSION="$NDK_VERSION" --stacktrace
     - uses: actions/upload-artifact@v4
       with:
-        name: vmessprotocol-debug
-        path: V2rayNG/app/build/outputs/apk/playstore/debug/**/*.apk
+        name: vmessprotocol-unsigned
+        path: V2rayNG/app/build/outputs/apk/playstore/release/**/*.apk
         if-no-files-found: error
         retention-days: 7
 

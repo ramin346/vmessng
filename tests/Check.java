@@ -3,6 +3,13 @@ import static com.v2ray.ang.brand.Policy.*;
 class Check {
     public static void main(String[] args) {
         String u = "https://marzbanpanel.cdncloudfare.com:8880/sub/sample.test";
+        assert lowTime(259201,1) && !lowTime(259202,1) && !lowTime(0,5);
+        assert lowVolume(90,100) && !lowVolume(89,100) && !lowVolume(9000,0);
+        assert order(42)<order(100) && order(500)<order(-1) && order(0)==order(-1);
+        assert rank("v2.4.8-beta.10")>rank("v2.4.8-beta.4");
+        assert rank("v2.4.8")>rank("v2.4.8-beta.10");
+        assert rank("v2.4.9-beta.1")>rank("v2.4.8");
+        assert rank("invalid")==-1;
         String line = "vless://example.test:443#test";
         assert SubFormat.decode("\uFEFF"+line+"\r\n").equals(line);
         for (java.util.Base64.Encoder enc : new java.util.Base64.Encoder[]{

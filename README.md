@@ -6,7 +6,7 @@
 
 ## استفاده
 
-لینک ساب را وارد کنید و «دریافت و به‌روزرسانی» را بزنید. یک سرور از فهرست مشترک WARP و اشتراک انتخاب کنید. پس از قطع اتصال امکان تغییر پروفایل و اشتراک وجود دارد. تست TCP برای سرورهای دارای آدرس ثابت است.
+لینک ساب را وارد کنید و «دریافت و به‌روزرسانی» را بزنید. یک سرور از فهرست مشترک WARP و اشتراک انتخاب کنید. پس از قطع اتصال امکان تغییر پروفایل و اشتراک وجود دارد. آزمایش تأخیر با اتصال واقعی انجام می‌شود. نتیجه‌های موفق از سریع به کند مرتب می‌شوند.
 
 اتصال جدید به پاسخ معتبر مسیر info نیاز دارد. وضعیت اشتراک فعال در زمان اتصال هر ۴٫۵ تا ۵ دقیقه بررسی می‌شود. در خطای موقت شبکه، اتصال فعلی حداکثر تا ۳۰ دقیقه پس از آخرین تأیید و تا پیش از انقضا برقرار می‌ماند. پاسخ غیرفعال مهلت ندارد. WARP مستقیماً از سرویس کلادفلر استفاده می‌کند و مصرف آن از سهمیه سرور کسر نمی‌شود. این محدودیت در کلاینت اعمال می‌شود و در برابر تغییر سورس تضمین اجرایی ندارد.
 
@@ -23,4 +23,15 @@ git -C source submodule update --init --recursive
 python3 apply.py source
 ```
 
-See [Actions](https://github.com/ramin346/vmessng/actions/workflows/android.yml) for the complete native build and debug APK artifact. Debug signing keys are ephemeral. Use a disposable test subscription on a test phone before distribution. Verify the panel returns active status, used_traffic, data_limit and expire from the info endpoint and plain or Base64 proxy links from the subscription endpoint without redirects. Test denial, expiry while backgrounded, renewal, temporary network failure and a fresh WARP registration. No administrator API or direct database connection is used.
+See [Actions](https://github.com/ramin346/vmessng/actions/workflows/android.yml) for the complete native build and unsigned APK artifact. Publish only signed APKs from Releases. Build artifacts are unsigned. Use a disposable test subscription on a test phone before distribution. Verify the panel returns active status, used_traffic, data_limit and expire from the info endpoint and plain or Base64 proxy links from the subscription endpoint without redirects. Test denial, expiry while backgrounded, renewal, temporary network failure and a fresh WARP registration. No administrator API or direct database connection is used.
+
+## مدیریت WARP و اطلاعیه
+
+[ویرایش تنظیمات](https://github.com/ramin346/vmessng/edit/main/control/settings.json) روی شاخه main انجام می‌شود. فایل عمومی است. رمز و لینک اشتراک در آن قرار ندهید. تغییر این فایل به ساخت برنامه نیاز ندارد.
+
+- برای اطلاعیه، مقدار `notice.text` را بنویسید و هر بار `notice.id` را عوض کنید. متن خالی اطلاعیه را مخفی می‌کند. `until` زمان یونیکس به ثانیه است و صفر یعنی بدون انقضا.
+- برای افزودن پروفایل، یکی از سطرهای فهرست `warp` را کپی و نام یکتا انتخاب کنید. حذف یک سطر آن پروفایل را برمی‌دارد. لیست خالی WARP را غیرفعال می‌کند.
+- برای MASQUE، مقدار `transport` یکی از h2 و h3 است. برای `ip` از v4، v6 یا both و برای `fingerprint` از chrome، firefox یا go استفاده کنید. `sni` نام دامنه یا auto است. `endpoint` خالی یعنی اسکن خودکار، در غیر این صورت آی‌پی عمومی با پورت وارد کنید.
+- اپ هنگام اجرا، با دکمه آپدیت ساب و در کار دوره‌ای تنظیمات را از گیت‌هاب دریافت می‌کند. هنگام قطع شبکه یا نامعتبر بودن تنظیمات، آخرین تنظیمات معتبر باقی می‌ماند. تغییر WARP پس از همگام‌سازی موفق ساب روی اتصال بعدی اعمال می‌شود.
+- ساب تقریباً هر ساعت با WorkManager بروزرسانی می‌شود. صرفه‌جویی باتری یا نبود اینترنت می‌تواند آن را به تأخیر بیندازد. قرمز یعنی حداکثر سه روز یا ده درصد حجم باقی مانده است.
+- برنامه نسخه‌های جدید همین مخزن، از جمله بتا، را بررسی می‌کند. دانلود خودکار روی شبکه بدون محدودیت حجم است. نصب به تأیید کاربر نیاز دارد. نسخه جدید باید دارای شماره نسخه بالاتر، امضای یکسان و هش منطبق با فایل انتشار باشد.

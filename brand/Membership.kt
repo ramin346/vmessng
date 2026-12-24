@@ -165,7 +165,7 @@ object Membership {
             SystemClock.elapsedRealtime(),account.expiry,Instant.now().epochSecond)
     }
     private fun publish(a:Account) {
-        revoke()
+        if(!a.active()) revoke()
         check(DB.encodeSettings(STATE,JSONObject().put("status",a.status).put("used_traffic",a.used)
             .put("data_limit",a.limit).put("expire",a.expiry).toString()))
         if(a.active()) check(DB.encodeSettings(LEASE,SystemClock.elapsedRealtime()))
@@ -187,10 +187,11 @@ object Membership {
         DB.decodeServerConfig(id)?.let { id to it }
     }
 
-    fun refresh(link:String, sync:Boolean):Account {
+    fun refresh(ctx:android.content.Context, link:String, sync:Boolean, background:Boolean=false):Account {
         require(Policy.valid(link))
         val same = link == url()
-        revoke()
+        if(!same && Guard.running()) throw Problem("برای تغییر اشتراک ابتدا اتصال را قطع کن.")
+        if(!same || (!background && !Guard.running())) revoke()
         val account = account(link)
         if(!account.active()) {
             if (same) publish(account)
@@ -198,24 +199,25 @@ object Membership {
         }
         if(sync || !same || profiles().isEmpty()) {
             val paid = servers(link)
-            val warp = listOf("v4" to "IPv4","v6" to "IPv6","both" to "Auto").map { (ip,label) ->
-                ProfileItem.create(EConfigType.AETHER).apply {
-                    subscriptionId = GROUP
-                    remarks = "WARP · $label"
-                    aetherProtocol = "masque"
-                    aetherTransport = "h2"
-                    aetherFingerprint = "chrome"
-                    aetherIpVersion = ip
-                    aetherMasqueSni = if(ip=="both") "auto" else "chatgpt.com"
-                }
+            val warp = Control.warp(ctx)
+            val old = if(same) profiles() else emptyList()
+            fun identity(p:ProfileItem)=listOf(p.configType.name,p.remarks,p.server,p.serverPort)
+            val available=old.groupBy { identity(it.second) }.mapValues { it.value.toMutableList() }
+            val items=linkedMapOf<String,ProfileItem>()
+            for(p in (warp+paid).asReversed()) {
+                val key=available[identity(p)]?.removeFirstOrNull()?.first ?: UUID.randomUUID().toString()
+                items[key]=p
             }
-            revoke()
-            val items = (warp+paid).asReversed().associateBy { UUID.randomUUID().toString() }
-            val selected = DB.getSelectServer()?.let { DB.decodeServerConfig(it)?.remarks }
+            val current=DB.getSelectServer()
+            val selected=old.find { it.first==current }?.second
             if (!same) check(DB.encodeSettings(KEY,""))
             DB.saveServerProfiles(items,emptyMap(),GROUP,false)
-            DB.setSelectServer(items.entries.firstOrNull { it.value.remarks==selected }?.key ?: items.keys.last())
-            save(link)
+            val replacement=items.entries.firstOrNull {
+                it.value.remarks==selected?.remarks && it.value.configType==selected?.configType
+            }?.key
+            DB.setSelectServer(current?.takeIf { it in items } ?: replacement ?: items.keys.last())
+            if(!same) save(link)
+            DB.encodeSettings("sync.time",System.currentTimeMillis())
         }
         publish(account)
         return account

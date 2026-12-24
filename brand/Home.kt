@@ -1,33 +1,35 @@
 package com.v2ray.ang.brand
 
-import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.graphicsLayer
 import android.content.Intent
 import android.net.Uri
 import android.net.VpnService
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.MmkvManager as DB
 import com.v2ray.ang.ui.mobile.main.MainActivity
 import kotlinx.coroutines.*
-import java.net.InetSocketAddress
-import java.net.Socket
-import android.os.SystemClock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun Home(host:MainActivity) {
-    val scope = rememberCoroutineScope()
+    val scope=rememberCoroutineScope()
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(Guard.running()) }
@@ -35,131 +37,242 @@ fun Home(host:MainActivity) {
     var selected by remember { mutableStateOf(DB.getSelectServer()) }
     var info by remember { mutableStateOf(Membership.cached()) }
     var message by remember { mutableStateOf("") }
-    val delays = remember { mutableStateMapOf<String,String>() }
-    val vpn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (it.resultCode == android.app.Activity.RESULT_OK && Membership.allowed()) LauncherManager.startService(host)
-        else message = "مجوز VPN یا اعتبار اشتراک را بررسی کن"
+    var editing by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf(Control.current()) }
+    var last by remember { mutableLongStateOf(Control.last()) }
+    var now by remember { mutableLongStateOf(Instant.now().epochSecond) }
+    var probe by remember { mutableStateOf<Job?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    val delays=remember { mutableStateMapOf<String,Long>() }
+    var update by remember { mutableStateOf(Updates.next()) }
+    var updating by remember { mutableStateOf(false) }
+    var appMessage by remember { mutableStateOf("") }
+    val vpn=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if(it.resultCode==android.app.Activity.RESULT_OK && Membership.allowed()) LauncherManager.startService(host)
+        else message="مجوز VPN یا اعتبار اشتراک را بررسی کن"
     }
     fun open(name:String) {
         runCatching { host.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://t.me/$name"))) }
-            .onFailure { message = "تلگرام   @$name" }
+            .onFailure { message="تلگرام @$name" }
     }
-    fun refresh(connect:Boolean = false) {
-        if(busy || Guard.running()) return
-        busy = true
-        message = ""
-        val entered = SubFormat.clean(input).removeSuffix("/")
+    fun appUpdate(install:Boolean) {
+        if(updating) return
+        updating=true
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
-                    val link = entered.ifEmpty { Membership.url().orEmpty() }
-                    if(!Policy.valid(link)) return@withContext null
-                    Membership.refresh(link,!connect || entered.isNotEmpty())
+                appMessage=""
+                val file=withContext(Dispatchers.IO) {
+                    if(install) Updates.fetch(host,requireNotNull(Updates.next()))
+                    else { Updates.check(host,true); null }
                 }
-                if(result == null) { message = "لینک ساب vmessprotocol را وارد کن"; return@launch }
-                info = result
-                if(!result.active()) { message = result.summary(); return@launch }
-                input = ""
-                rows = Membership.profiles()
-                selected = DB.getSelectServer()
-                if(connect && Membership.allowed()) {
-                    val intent = VpnService.prepare(host)
-                    if(intent == null) LauncherManager.startService(host) else vpn.launch(intent)
-                    delay(2000)
-                }
+                update=Updates.next()
+                if(file!=null) Updates.install(host,file)
+                else if(update==null) appMessage="برنامه به‌روز است"
             } catch(e:CancellationException) { throw e }
-            catch(e:Exception) { message = Membership.explain(e) }
-            finally { busy = false }
+            catch(e:Exception) { appMessage=(e as? Membership.Problem)?.notice ?: "بروزرسانی برنامه در دسترس نیست" }
+            finally { updating=false }
+        }
+    }
+    fun ping() {
+        if(Guard.running() || testing || rows.isEmpty() || !Membership.allowed()) return
+        delays.clear()
+        testing=true
+        probe=scope.launch {
+            try { Latency.measure(host,rows) { key,ms -> delays[key]=ms } }
+            catch(e:CancellationException) { throw e }
+            catch(_:Exception) { message="تست اتصال کامل نشد" }
+            finally { testing=false }
+        }
+    }
+    fun refresh(connect:Boolean=false,manual:Boolean=false,pingOnly:Boolean=false) {
+        if(busy || (connect && Guard.running())) return
+        busy=true
+        message=""
+        val entered=if(manual) SubFormat.clean(input).removeSuffix("/") else ""
+        scope.launch {
+            try {
+                probe?.cancelAndJoin()
+                val result=withContext(Dispatchers.IO) {
+                    if(manual) Control.pull()
+                    Control.locked(host) {
+                        val link=entered.ifEmpty { Membership.url().orEmpty() }
+                        if(!Policy.valid(link)) return@locked null
+                        Membership.refresh(host,link,!connect && !pingOnly,Guard.running())
+                    }
+                }
+                notice=Control.current()
+                if(result==null) { message="لینک اشتراک vmessprotocol را وارد کن"; return@launch }
+                info=result
+                if(!result.active()) { message=result.summary(); return@launch }
+                if(manual) { input=""; editing=false }
+                rows=Membership.profiles()
+                selected=DB.getSelectServer()
+                last=Control.last()
+                if(connect && Membership.allowed()) {
+                    val intent=VpnService.prepare(host)
+                    if(intent==null) LauncherManager.startService(host) else vpn.launch(intent)
+                    delay(2200)
+                } else if(!Guard.running()) ping()
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) { message=Membership.explain(e) }
+            finally { busy=false }
         }
     }
     LaunchedEffect(Unit) {
-        if(!Guard.running() && withContext(Dispatchers.IO){ Membership.url()!=null }) refresh()
-        var last = SystemClock.elapsedRealtime()
+        val ctx=host.applicationContext
+        runCatching { Control.schedule(ctx) }
+        launch(Dispatchers.IO) {
+            runCatching { Updates.check(ctx) }
+            runCatching { Updates.prefetch(ctx) }
+        }
+        launch {
+            withContext(Dispatchers.IO) { Control.pull() }
+            notice=Control.current()
+            if(!busy && !editing && withContext(Dispatchers.IO){ Membership.url()!=null }) refresh()
+        }
+        var nextCheck=System.currentTimeMillis()+3600000L
         while(isActive) {
             delay(1500)
-            running = Guard.running()
-            info = Membership.cached()
-            if(SystemClock.elapsedRealtime()-last >= 300000) {
-                last = SystemClock.elapsedRealtime()
-                if(!running && !busy && input.isBlank() && rows.isNotEmpty() &&
-                    host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) refresh()
+            running=Guard.running()
+            now=Instant.now().epochSecond
+            info=Membership.cached()
+            notice=Control.current()
+            if(update?.optString("tag")!=Updates.next()?.optString("tag")) update=Updates.next()
+            if(!busy && last!=Control.last()) {
+                last=Control.last()
+                rows=Membership.profiles()
+                selected=DB.getSelectServer()
+            }
+            if(System.currentTimeMillis()>nextCheck && !busy && !editing &&
+                host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                nextCheck=System.currentTimeMillis()+3600000L
+                if(rows.isNotEmpty() && Control.due()) refresh()
             }
         }
     }
-    Scaffold(modifier=Modifier.imePadding(),bottomBar={
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp),
-            horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-            TextButton(onClick={open("v2rayvlessbot")}) { Text("خرید و تمدید") }
-            TextButton(onClick={open("bilichilii_back")}) { Text("پشتیبانی") }
-            Button(enabled=running || (!busy && rows.isNotEmpty() && input.isBlank()),onClick={
-                if(running) LauncherManager.stopService(host) else refresh(true)
-            }) { Text(if(running) "قطع" else "اتصال") }
-        }
-    }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=16.dp),
-            verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            item {
-                Row(Modifier.padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                    androidx.compose.foundation.Image(
-                        painter=androidx.compose.ui.res.painterResource(com.v2ray.ang.R.drawable.ic_vmess),
-                        contentDescription=null,
-                        modifier=Modifier.size(38.dp).background(
-                            androidx.compose.ui.graphics.Color(0xFF29389C),
-                            androidx.compose.foundation.shape.RoundedCornerShape(11.dp)
-                        ).padding(2.dp).graphicsLayer { scaleX=1.55f; scaleY=1.55f }
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text("vmessprotocol",style=MaterialTheme.typography.headlineSmall,
-                        color=MaterialTheme.colorScheme.primary)
-                }
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(info?.summary() ?: "برای شروع، لینک اشتراکت را وارد کن")
-                        info?.takeIf { it.limit>0 }?.let {
-                            LinearProgressIndicator(progress={ (it.used.toFloat()/it.limit).coerceIn(0f,1f) },
-                                modifier=Modifier.fillMaxWidth().padding(top=10.dp))
+    val sorted=remember(rows) { derivedStateOf { rows.sortedBy { Policy.order(delays[it.first] ?: 0L) } } }
+    val scheme=lightColorScheme(primary=Blue,onPrimary=Color.White,surface=Color(0xFFEFF4FF),
+        onSurface=Ink,onSurfaceVariant=Fog,error=Coral,outline=Fog)
+    MaterialTheme(colorScheme=scheme) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Box(Modifier.fillMaxSize()) {
+                Sky()
+                Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal=16.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                        TextButton(onClick={open("bilichilii_back")}) { Text("پشتیبانی") }
+                        Spacer(Modifier.weight(1f))
+                        Text("vmessprotocol",color=Ink,fontWeight=FontWeight.Bold,fontSize=20.sp)
+                        Spacer(Modifier.width(9.dp))
+                        Image(androidx.compose.ui.res.painterResource(com.v2ray.ang.R.drawable.ic_vmess),null,
+                            Modifier.size(38.dp).background(Color(0xFF29389C),RoundedCornerShape(13.dp))
+                                .graphicsLayer { scaleX=1.5f; scaleY=1.5f })
+                    }
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(9.dp),
+                        contentPadding=PaddingValues(bottom=14.dp)) {
+                        notice?.let { n ->
+                            item("notice") {
+                                Glass {
+                                    Row(Modifier.padding(start=16.dp,end=6.dp,top=8.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("اطلاعیه",fontSize=13.sp,color=Blue,fontWeight=FontWeight.Bold)
+                                            Text(n.text,color=Ink,fontSize=14.sp)
+                                        }
+                                        TextButton(onClick={DB.encodeSettings("dismissed",n.id);notice=null}) { Text("بستن") }
+                                    }
+                                }
+                            }
+                        }
+                        if(update!=null) item("upgrade") {
+                            Glass {
+                                Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                                    Text("نسخه جدید  "+update?.optString("tag"),Modifier.weight(1f),color=Ink,fontSize=13.sp)
+                                    Button(onClick={appUpdate(true)},enabled=!updating) { Text(if(updating) "در حال دریافت" else "بروزرسانی") }
+                                }
+                                if(updating) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                if(appMessage.isNotBlank()) Text(appMessage,Modifier.padding(12.dp),color=Coral)
+                            }
+                        }
+                        item("account") {
+                            Glass {
+                                Column(Modifier.padding(horizontal=17.dp,vertical=14.dp)) {
+                                    info?.let { Usage(it,now) } ?: Text("اشتراک من",fontWeight=FontWeight.Bold,color=Ink,fontSize=19.sp)
+                                    if(rows.isEmpty() || editing) {
+                                        Spacer(Modifier.height(8.dp))
+                                        OutlinedTextField(input,{input=it},singleLine=true,enabled=!busy && !running,
+                                            visualTransformation=PasswordVisualTransformation(),label={ Text("لینک اشتراک") },
+                                            shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth())
+                                    }
+                                    Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                                        Button(enabled=!busy && (!editing || !running),onClick={ refresh(manual=true) },
+                                            contentPadding=PaddingValues(horizontal=14.dp)) {
+                                            Text(if(rows.isEmpty()) "دریافت اشتراک" else "↻  آپدیت ساب",fontSize=13.sp)
+                                        }
+                                        if(rows.isNotEmpty() && !running) TextButton(enabled=!busy,onClick={
+                                            input=""; editing=!editing
+                                        }) { Text(if(editing) "لغو" else "تغییر",fontSize=13.sp) }
+                                        Spacer(Modifier.weight(1f))
+                                        TextButton(onClick={open("v2rayvlessbot")}) { Text("خرید و تمدید",fontSize=13.sp) }
+                                    }
+                                    if(last>0) Text("آخرین بروزرسانی  "+Instant.ofEpochMilli(last)
+                                        .atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MM/dd  HH:mm")),
+                                        color=Fog,fontSize=12.sp)
+                                    if(busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top=8.dp))
+                                    if(message.isNotEmpty()) Text(message,Modifier.padding(top=6.dp),color=Coral,fontSize=14.sp)
+                                }
+                            }
+                        }
+                        if(rows.isNotEmpty()) item("test") {
+                            Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Text("سرورها  ·  ${rows.size}",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold)
+                                Spacer(Modifier.weight(1f))
+                                TextButton(enabled=!running && !busy && !editing,onClick={
+                                    if(testing) probe?.cancel() else refresh(pingOnly=true)
+                                }) { Text(if(testing) "توقف تست  ${delays.size}/${rows.size}" else "تست پینگ") }
+                            }
+                        }
+                        items(sorted.value,key={it.first}) { (id,p) ->
+                            val chosen=selected==id
+                            Glass(Modifier.animateItem(),chosen) {
+                                Row(Modifier.fillMaxWidth().clickable(enabled=!busy && !running && !editing) {
+                                    DB.setSelectServer(id); selected=id
+                                }.padding(horizontal=14.dp,vertical=11.dp),verticalAlignment=Alignment.CenterVertically) {
+                                    Box(Modifier.size(34.dp).clip(CircleShape).background(if(chosen) Color.White.copy(.21f) else Blue.copy(.09f)),
+                                        contentAlignment=Alignment.Center) {
+                                        Text(if(chosen) "✓" else if(p.configType.name=="AETHER") "W" else "V",
+                                            color=if(chosen) Color.White else Blue,fontWeight=FontWeight.Bold)
+                                    }
+                                    Column(Modifier.weight(1f).padding(horizontal=11.dp)) {
+                                        Text(p.remarks, color=if(chosen) Color.White else Ink,maxLines=2,
+                                            overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold,fontSize=16.sp)
+                                        Text(if(p.configType.name=="AETHER") "WARP  ·  MASQUE" else p.configType.name,
+                                            color=if(chosen) Color.White.copy(.8f) else Fog,fontSize=11.sp)
+                                    }
+                                    PingBadge(delays[id],chosen,testing)
+                                }
+                            }
+                        }
+                        item("version") {
+                            Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
+                                TextButton(enabled=!updating,onClick={appUpdate(false)}) {
+                                    Text(Updates.VERSION+"   ·   بررسی نسخه جدید",fontSize=13.sp)
+                                }
+                                if(update==null && appMessage.isNotBlank()) Text(appMessage,color=Ink)
+                            }
                         }
                     }
-                }
-                if(!running) {
-                    OutlinedTextField(input,{input=it},singleLine=true,enabled=!busy,
-                        visualTransformation=PasswordVisualTransformation(),
-                        label={Text(if(rows.isEmpty()) "لینک اشتراک" else "تغییر اشتراک")},
-                        modifier=Modifier.fillMaxWidth())
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                        TextButton(enabled=!busy,onClick={refresh()}) { Text("دریافت و به‌روزرسانی") }
-                        TextButton(enabled=!busy && rows.isNotEmpty(),onClick={
-                            scope.launch {
-                                busy=true
-                                try {
-                                    for((id,p) in rows) {
-                                        val server=p.server ?: continue
-                                        val port=p.serverPort?.toIntOrNull() ?: continue
-                                        delays[id]=withContext(Dispatchers.IO) {
-                                            runCatching {
-                                                val t=SystemClock.elapsedRealtime()
-                                                Socket().use { it.connect(InetSocketAddress(server,port),1800) }
-                                                "${SystemClock.elapsedRealtime()-t} ms"
-                                            }.getOrDefault("—")
-                                        }
-                                    }
-                                } finally { busy=false }
+                    Glass(Modifier.padding(vertical=8.dp)) {
+                        Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
+                                Text(if(running) "متصل" else "قطع",color=if(running) Mint else Fog,fontWeight=FontWeight.Bold,fontSize=13.sp)
+                                Text(rows.find { it.first==selected }?.second?.remarks ?: "انتخاب سرور",color=Ink,
+                                    maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=14.sp)
                             }
-                        }) { Text("تست TCP") }
-                    }
-                } else Text("VPN متصل است",Modifier.padding(10.dp))
-                if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if(message.isNotEmpty()) Text(message,color=MaterialTheme.colorScheme.error)
-            }
-            items(rows,key={it.first}) { (id,p) ->
-                Card(colors=CardDefaults.cardColors(containerColor=if(id==selected)
-                    MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
-                    Row(Modifier.fillMaxWidth().clickable(enabled=!busy && !running){
-                        DB.setSelectServer(id); selected=id
-                    }.padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
-                        RadioButton(selected=id==selected,onClick=null)
-                        Text(p.remarks,Modifier.weight(1f).padding(horizontal=10.dp))
-                        Text(delays[id] ?: p.configType.name,style=MaterialTheme.typography.labelMedium)
+                            Button(enabled=running || (!busy && !editing && rows.isNotEmpty()),onClick={
+                                if(running) LauncherManager.stopService(host) else refresh(connect=true)
+                            },modifier=Modifier.height(50.dp),colors=ButtonDefaults.buttonColors(containerColor=if(running) Coral else Blue)) {
+                                Text(if(running) "قطع اتصال" else "اتصال",fontWeight=FontWeight.Bold)
+                            }
+                        }
                     }
                 }
             }

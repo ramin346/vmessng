@@ -3,6 +3,22 @@ package com.v2ray.ang.brand;
 import java.util.regex.Pattern;
 
 public final class Policy {
+    public static long rank(String version) {
+        java.util.regex.Matcher m = Pattern.compile("v([0-9]{1,3})[.]([0-9]{1,3})[.]([0-9]{1,3})(?:-beta[.]([0-9]{1,3}))?").matcher(version);
+        if (!m.matches()) return -1;
+        long v=0;
+        for (int i=1;i<=3;i++) v=v*1000+Integer.parseInt(m.group(i));
+        return v*1001+(m.group(4)==null ? 1000 : Integer.parseInt(m.group(4)));
+    }
+    public static boolean lowVolume(long used,long limit) {
+        return limit>0 && limit-used<=limit/10;
+    }
+    public static boolean lowTime(long expiry,long now) {
+        return expiry>0 && expiry-now<=259200;
+    }
+    public static long order(long ms) {
+        return ms>0 ? ms : Long.MAX_VALUE;
+    }
     private static final Pattern LINK = Pattern.compile(
         "https://marzbanpanel\\.cdncloudfare\\.com:8880/sub/[A-Za-z0-9._~-]{3,1024}");
     public static boolean valid(String url) {
