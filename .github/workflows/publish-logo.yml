@@ -1,0 +1,55 @@
+name: Publish vmessprotocol Beta 2
+on:
+  push:
+    branches: [publish/v2.4.8-beta.2]
+    paths: [.github/workflows/publish-logo.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ramin346/vmessng
+      TAG: v2.4.8-beta.2
+      SOURCE: 9136c207b7a7e0d1d0dcd12ca2ba87d043568eb1
+    steps:
+      - name: Check source archive and launcher resources
+        run: |
+          set -euo pipefail
+          gh api repos/$GH_REPO/actions/artifacts/17774855553/zip > build.zip
+          echo 'dd7cb6a002912af2726fe6a8adfdd44fca12b35e7276a3b9fc5b8a41f689c63c  build.zip' | sha256sum -c -
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          for abi in arm64-v8a universal; do
+            file="vmessprotocol_2.4.8_${abi}.apk"
+            unzip -q build.zip "$file"
+            "$tools" verify "$file"
+            unzip -Z1 "$file" > entries
+            grep -E '^res/drawable[^/]*/ic_vmess.xml$' entries
+            grep -E '^res/drawable[^/]*/ic_vmess_mono.xml$' entries
+            grep -E '^res/mipmap[^/]*/ic_launcher_round.xml$' entries
+            mv "$file" "vmessprotocol_2.4.8-beta.2_${abi}.apk"
+          done
+          sha256sum *.apk > SHA256SUMS
+      - name: Publish APKs and checksums
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'END'
+          لوگوی جدید vmessprotocol برای صفحه اصلی گوشی، آیکون‌های تک‌رنگ اندروید و صفحه اصلی برنامه.
+
+          برای اندروید ۱۰ به بالا. در صورت تردید نسخه Universal را انتخاب کنید. نسخه ARM64 حجم کمتری دارد.
+
+          این نسخه آزمایشی با کلید موقت Debug امضا شده است. در صورت خطای تداخل امضا، قبل از حذف نسخه قبلی لینک اشتراک خود را نگه دارید. حذف برنامه داده‌های محلی را پاک می‌کند.
+
+          [Source and build instructions](https://github.com/ramin346/vmessng/tree/9136c207b7a7e0d1d0dcd12ca2ba87d043568eb1) · [PattNG source](https://github.com/patterniha/PattNG/tree/5f9c8a7b66ff96ac9ae6406ad0c62bbe9ce5ba84)
+          END
+          gh release create "$TAG" *.apk SHA256SUMS --target "$SOURCE" --prerelease --title "vmessprotocol 2.4.8 Beta 2 · New icon" --notes-file notes.md
+      - name: Verify both public downloads
+        run: |
+          set -euo pipefail
+          for f in vmessprotocol*.apk; do
+            curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GH_REPO/releases/download/$TAG/$f" -o public.apk
+            cmp "$f" public.apk
+          done
