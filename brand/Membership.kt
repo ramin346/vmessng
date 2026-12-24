@@ -14,7 +14,6 @@ import org.json.JSONObject
 import java.io.IOException
 import java.security.KeyStore
 import java.time.Instant
-import java.time.OffsetDateTime
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
@@ -38,7 +37,7 @@ object Membership {
     private const val STATE = "vmessprotocol.info"
     private const val LEASE = "vmessprotocol.lease"
     private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-        .retryOnConnectionFailure(false).callTimeout(12,TimeUnit.SECONDS).build()
+        .retryOnConnectionFailure(true).callTimeout(25,TimeUnit.SECONDS).build()
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -62,28 +61,100 @@ object Membership {
         String(c.doFinal(data,12,data.size-12),Charsets.UTF_8).takeIf { Policy.valid(it) }
     }.getOrNull()
 
-    private fun get(link:String, info:Boolean):String {
+    class Problem(val notice:String, val code:Int = 0):Exception()
+    private class Temporary(val code:Int):IOException()
+
+    fun explain(e:Exception):String = when(e) {
+        is Problem -> e.notice
+        is Temporary -> "پنل موقتاً پاسخ نداد (HTTP ${e.code}). کمی بعد دوباره امتحان کن."
+        is java.net.UnknownHostException -> "نام سرور اشتراک پیدا نشد (DNS). اینترنت دیگری را امتحان کن."
+        is javax.net.ssl.SSLException -> "اتصال امن به پنل برقرار نشد (TLS). تاریخ گوشی و گواهی پنل را بررسی کن."
+        is java.io.InterruptedIOException -> "مهلت پاسخ پنل تمام شد. با اینترنت دیگری امتحان کن."
+        is IOException -> "ارتباط با سرور اشتراک روی پورت ۸۸۸۰ برقرار نشد."
+        is java.security.GeneralSecurityException -> "ذخیره امن لینک روی گوشی ناموفق بود."
+        else -> "ذخیره یا پردازش اشتراک روی گوشی ناموفق بود (S09)."
+    }
+
+    private fun get(link:String, suffix:String):String {
         require(Policy.valid(link))
-        val request = Request.Builder().url(if (info) "$link/info" else link)
-            .header("User-Agent","v2rayNG/2.4.8").header("Accept",if(info) "application/json" else "text/plain").build()
-        return http.newCall(request).execute().use { r ->
-            if (r.code >= 500 || r.code == 429) throw IOException()
-            require(r.code == 200)
-            val max = if(info) 262144L else 2097152L
-            val body = requireNotNull(r.body)
-            require(!body.source().request(max+1))
-            body.string()
+        require(suffix in setOf("", "/info", "/raw", "/links"))
+        val info = suffix=="/info" || suffix=="/raw"
+        val stage = if(info) "وضعیت اشتراک" else "فهرست سرورها"
+        val request = Request.Builder().url(link+suffix)
+            .header("User-Agent","v2rayNG/2.4.8")
+            .header("Accept",if(info) "application/json" else "*/*").build()
+        var current = request
+        repeat(2) { attempt ->
+            http.newCall(current).execute().use { r ->
+                if (r.code >= 500 || r.code == 429) throw Temporary(r.code)
+                if (r.isRedirect && attempt == 0) {
+                    val to = r.header("Location")?.let { current.url.resolve(it) }
+                    if (to != null && SubFormat.slashOnly(request.url.toString(),to.toString())) {
+                        current = request.newBuilder().url(to).build()
+                        return@repeat
+                    }
+                }
+                if (r.code != 200) throw Problem("دریافت $stage ناموفق بود (HTTP ${r.code}).",r.code)
+                val body = r.body ?: throw Problem("پاسخ $stage خالی است.")
+                if(body.source().request(2097153L)) throw Problem("حجم پاسخ $stage بیشتر از ۲ مگابایت است.")
+                return SubFormat.clean(body.string())
+            }
         }
+        throw Problem("تغییر مسیر غیرمجاز در دریافت $stage")
     }
 
     private fun parse(raw:String):Account {
-        val j = JSONObject(raw)
+        val root = JSONObject(raw)
+        val obj = root.optJSONObject("body") ?: root.optJSONObject("data") ?: root
+        val j = if(obj.has("status") && obj.has("used_traffic")) obj else obj.getJSONObject("user")
         for (k in listOf("expire","data_limit","used_traffic","status")) require(j.has(k))
-        val exp = if(j.isNull("expire")) 0L else j.getString("expire").let {
-            it.toLongOrNull() ?: OffsetDateTime.parse(it).toEpochSecond()
-        }
-        return Account(j.getString("status"),j.getLong("used_traffic"),
+        val exp = if(j.isNull("expire")) 0L else SubFormat.expiry(j.getString("expire"))
+        return Account(j.getString("status").trim().lowercase(),j.getLong("used_traffic"),
             if(j.isNull("data_limit")) 0L else j.getLong("data_limit"),exp)
+    }
+
+    private fun account(link:String):Account {
+        val raw = try { get(link,"/info") } catch (e:Problem) {
+            if(e.code !in setOf(404,405)) throw e
+            get(link,"/raw")
+        }
+        return try { parse(raw) } catch (_:Exception) {
+            throw Problem(if(raw.startsWith("<")) "پنل به‌جای وضعیت اشتراک صفحه وب فرستاد (S01)."
+                else "فرمت وضعیت یا تاریخ اشتراک قابل خواندن نیست (S02).")
+        }
+    }
+
+    private fun unpack(raw:String):List<ProfileItem> {
+        val text = SubFormat.decode(raw)
+        val links = when {
+            text.startsWith("[") -> runCatching { org.json.JSONArray(text) }.getOrNull()
+            text.startsWith("{") -> runCatching {
+                val root = JSONObject(text)
+                val obj = root.optJSONObject("body") ?: root.optJSONObject("data") ?: root
+                obj.optJSONArray("links")
+            }.getOrNull()
+            else -> null
+        }
+        val lines = if(links!=null) (0 until links.length()).asSequence().mapNotNull {
+            links.opt(it) as? String
+        } else if(text.startsWith("{") || text.startsWith("[") || text.startsWith("<")) emptySequence()
+        else text.lineSequence()
+        return lines.map { SubFormat.clean(it) }.filter {
+            it.contains("://") && it.substringBefore("://") in
+                setOf("vless","vmess","ss","trojan","hysteria2","hy2","wireguard")
+        }.distinct().take(500).mapNotNull { AngConfigManager.parseConfig(it,GROUP,null) }.toList()
+    }
+
+    private fun servers(link:String):List<ProfileItem> {
+        val standard = try { get(link,"") } catch(e:Problem) {
+            if(e.code!=406) throw e
+            ""
+        }
+        val paid = unpack(standard)
+        if(paid.isNotEmpty()) return paid
+        val alternate = unpack(get(link,"/links"))
+        if(alternate.isEmpty()) throw Problem("اشتراک فعال است اما کانفیگ سازگار دریافت نشد (S03).")
+        return alternate
     }
 
     fun cached() = runCatching { parse(DB.decodeSettingsString(STATE).orEmpty()) }.getOrNull()
@@ -104,7 +175,7 @@ object Membership {
     fun monitor():Boolean {
         val link = url() ?: return false
         try {
-            val a = parse(get(link,true))
+            val a = account(link)
             if (url()!=link) return false
             publish(a)
             return a.active()
@@ -120,18 +191,13 @@ object Membership {
         require(Policy.valid(link))
         val same = link == url()
         revoke()
-        val account = parse(get(link,true))
+        val account = account(link)
         if(!account.active()) {
             if (same) publish(account)
             return account
         }
         if(sync || !same || profiles().isEmpty()) {
-            val raw = get(link,false).trim()
-            val plain = if(raw.contains("://")) raw else String(Base64.decode(raw,Base64.DEFAULT),Charsets.UTF_8)
-            val paid = plain.lineSequence().map { it.trim() }.filter {
-                it.substringBefore("://") in setOf("vless","vmess","ss","trojan","hysteria2","hy2","wireguard")
-            }.distinct().take(500).mapNotNull { AngConfigManager.parseConfig(it,GROUP,null) }.toList()
-            require(paid.isNotEmpty())
+            val paid = servers(link)
             val warp = listOf("v4" to "IPv4","v6" to "IPv6","both" to "Auto").map { (ip,label) ->
                 ProfileItem.create(EConfigType.AETHER).apply {
                     subscriptionId = GROUP

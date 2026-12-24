@@ -48,7 +48,7 @@ fun Home(host:MainActivity) {
         if(busy || Guard.running()) return
         busy = true
         message = ""
-        val entered = input.trim().removeSuffix("/")
+        val entered = SubFormat.clean(input).removeSuffix("/")
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
@@ -68,7 +68,7 @@ fun Home(host:MainActivity) {
                     delay(2000)
                 }
             } catch(e:CancellationException) { throw e }
-            catch(_:Exception) { message = "دریافت اشتراک ناموفق بود. لینک، اعتبار و اینترنت را بررسی کن." }
+            catch(e:Exception) { message = Membership.explain(e) }
             finally { busy = false }
         }
     }
