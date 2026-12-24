@@ -1,5 +1,7 @@
 package com.v2ray.ang.brand
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
 import android.content.Intent
 import android.net.Uri
 import android.net.VpnService
@@ -97,8 +99,19 @@ fun Home(host:MainActivity) {
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=16.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
             item {
-                Text("vmessprotocol",style=MaterialTheme.typography.headlineSmall,
-                    color=MaterialTheme.colorScheme.primary,modifier=Modifier.padding(vertical=12.dp))
+                Row(Modifier.padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                    androidx.compose.foundation.Image(
+                        painter=androidx.compose.ui.res.painterResource(com.v2ray.ang.R.drawable.ic_vmess),
+                        contentDescription=null,
+                        modifier=Modifier.size(38.dp).background(
+                            androidx.compose.ui.graphics.Color(0xFF29389C),
+                            androidx.compose.foundation.shape.RoundedCornerShape(11.dp)
+                        ).padding(2.dp).graphicsLayer { scaleX=1.55f; scaleY=1.55f }
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text("vmessprotocol",style=MaterialTheme.typography.headlineSmall,
+                        color=MaterialTheme.colorScheme.primary)
+                }
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text(info?.summary() ?: "برای شروع، لینک اشتراکت را وارد کن")

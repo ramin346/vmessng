@@ -57,4 +57,23 @@ for e in list(app):
         '.service.SubscriptionUpdateService','.service.CoreTestService'}:
         app.remove(e)
 assert [e.get(a+'name') for e in app.findall('activity') if e.get(a+'exported')=='true']==['.ui.mobile.main.MainActivity']
+
+
+# Use adaptive icons on every supported Android version (minSdk 29).
+art = brand.parent/'artwork'
+res = main/'res'
+for folder in ['drawable','mipmap-anydpi','values']:
+    (res/folder).mkdir(exist_ok=True)
+for icon in ['ic_vmess','ic_vmess_mono']:
+    shutil.copyfile(art/f'{icon}.xml',res/f'drawable/{icon}.xml')
+(res/'values/vmess_brand.xml').write_text(
+    '<resources><color name="vmess_indigo">#29389C</color></resources>\n')
+for icon in ['ic_launcher','ic_launcher_round']:
+    for old in res.glob(f'mipmap*/{icon}.*'):
+        old.unlink()
+    shutil.copyfile(art/'ic_launcher.xml',res/f'mipmap-anydpi/{icon}.xml')
+app.set(a+'icon','@mipmap/ic_launcher')
+app.set(a+'roundIcon','@mipmap/ic_launcher_round')
+app.attrib.pop(a+'banner',None)
 tree.write(path,encoding='utf-8',xml_declaration=True)
+replace(root/'build.gradle.kts','versionCode = 768','versionCode = 769')
