@@ -37,6 +37,9 @@ object Control {
         require(id.length in 1..64 && text.length<=700)
         return Notice(id,text,n.getLong("until"))
     }
+    fun option(key:String, fallback:String="") = runCatching {
+        JSONObject(DB.decodeSettingsString(SETTINGS).orEmpty()).optString(key,fallback).trim()
+    }.getOrDefault(fallback)
     fun current():Notice? = runCatching {
         notice(JSONObject(DB.decodeSettingsString(SETTINGS).orEmpty())).takeIf {
             it.text.isNotBlank() && it.id!=DB.decodeSettingsString("dismissed") &&
@@ -60,7 +63,8 @@ object Control {
                     !ip.isAnyLocalAddress && !ip.isMulticastAddress)
             }
             ProfileItem.create(EConfigType.AETHER).apply {
-                remarks="WARP · $title"
+                remarks=title
+                description=row.optString("subtitle","").trim().take(48)
                 subscriptionId=""
                 aetherProtocol="masque"
                 aetherTransport=row.getString("transport").also { require(it in listOf("h2","h3")) }

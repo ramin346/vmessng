@@ -3,6 +3,10 @@ package com.v2ray.ang.brand;
 import java.util.regex.Pattern;
 
 public final class Policy {
+    public static long sum(long a,long b) {
+        if (a<0 || b<0 || Long.MAX_VALUE-a<b) return Long.MAX_VALUE;
+        return a+b;
+    }
     public static long rank(String version) {
         java.util.regex.Matcher m = Pattern.compile("v([0-9]{1,3})[.]([0-9]{1,3})[.]([0-9]{1,3})(?:-beta[.]([0-9]{1,3}))?").matcher(version);
         if (!m.matches()) return -1;

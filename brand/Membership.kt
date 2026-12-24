@@ -21,11 +21,13 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class Account(val status:String, val used:Long, val limit:Long, val expiry:Long) {
-    fun active() = Policy.active(status, used, limit, expiry, Instant.now().epochSecond)
+data class Account(val status:String, val used:Long, val limit:Long, val expiry:Long,val meterId:String) {
+    val warp get()=Meter.used(meterId)
+    val total get()=Policy.sum(used,warp)
+    fun active() = meterId.isNotEmpty() && Policy.active(status, total, limit, expiry, Instant.now().epochSecond)
     fun summary(): String {
         if (!active()) return "اشتراک غیرفعال است یا حجم و زمان آن پایان یافته"
-        val volume = if (limit == 0L) "نامحدود" else "%.2f GB".format((limit-used)/1073741824.0)
+        val volume = if (limit == 0L) "نامحدود" else "%.2f GB".format((limit-total)/1073741824.0)
         val days = if (expiry == 0L) "نامحدود" else "${(expiry-Instant.now().epochSecond+86399)/86400} روز"
         return "باقی‌مانده   $volume   •   $days"
     }
@@ -103,14 +105,18 @@ object Membership {
         throw Problem("تغییر مسیر غیرمجاز در دریافت $stage")
     }
 
-    private fun parse(raw:String):Account {
+    private fun parse(raw:String,link:String?=null):Account {
         val root = JSONObject(raw)
         val obj = root.optJSONObject("body") ?: root.optJSONObject("data") ?: root
         val j = if(obj.has("status") && obj.has("used_traffic")) obj else obj.getJSONObject("user")
         for (k in listOf("expire","data_limit","used_traffic","status")) require(j.has(k))
         val exp = if(j.isNull("expire")) 0L else SubFormat.expiry(j.getString("expire"))
+        val used=j.getLong("used_traffic")
+        require(used>=0)
+        val cycle=(j.optLong("lifetime_used_traffic",used)-used).coerceAtLeast(0)
+        val id=if(link==null) j.optString("meterId","") else Meter.id(link,cycle)
         return Account(j.getString("status").trim().lowercase(),j.getLong("used_traffic"),
-            if(j.isNull("data_limit")) 0L else j.getLong("data_limit"),exp)
+            if(j.isNull("data_limit")) 0L else j.getLong("data_limit"),exp,id)
     }
 
     private fun account(link:String):Account {
@@ -118,10 +124,12 @@ object Membership {
             if(e.code !in setOf(404,405)) throw e
             get(link,"/raw")
         }
-        return try { parse(raw) } catch (_:Exception) {
+        val account=try { parse(raw,link) } catch (_:Exception) {
             throw Problem(if(raw.startsWith("<")) "پنل به‌جای وضعیت اشتراک صفحه وب فرستاد (S01)."
                 else "فرمت وضعیت یا تاریخ اشتراک قابل خواندن نیست (S02).")
         }
+        if(account.active()) Meter.sync(account.meterId)
+        return account
     }
 
     private fun unpack(raw:String):List<ProfileItem> {
@@ -167,7 +175,7 @@ object Membership {
     private fun publish(a:Account) {
         if(!a.active()) revoke()
         check(DB.encodeSettings(STATE,JSONObject().put("status",a.status).put("used_traffic",a.used)
-            .put("data_limit",a.limit).put("expire",a.expiry).toString()))
+            .put("data_limit",a.limit).put("expire",a.expiry).put("meterId",a.meterId).toString()))
         if(a.active()) check(DB.encodeSettings(LEASE,SystemClock.elapsedRealtime()))
     }
 

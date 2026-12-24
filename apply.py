@@ -47,7 +47,9 @@ app.set(a+'allowBackup','false')
 for e in list(app):
     name = e.get(a+'name','')
     if e.tag == 'activity' and name.startswith('.'):
-        if name != '.ui.mobile.main.MainActivity':
+        if name == '.ui.mobile.ScannerActivity':
+            e.set(a+'exported','false')
+        elif name != '.ui.mobile.main.MainActivity':
             app.remove(e)
         else:
             for meta in e.findall('meta-data'):
@@ -76,7 +78,7 @@ app.set(a+'icon','@mipmap/ic_launcher')
 app.set(a+'roundIcon','@mipmap/ic_launcher_round')
 app.attrib.pop(a+'banner',None)
 tree.write(path,encoding='utf-8',xml_declaration=True)
-replace(root/'build.gradle.kts','versionCode = 768','versionCode = 771')
+replace(root/'build.gradle.kts','versionCode = 768','versionCode = 772')
 (main/'assets').mkdir(exist_ok=True)
 shutil.copyfile(brand.parent/'control/settings.json',main/'assets/defaults.json')
 ET.SubElement(tree.getroot(),'uses-permission',{a+'name':'android.permission.REQUEST_INSTALL_PACKAGES'})
@@ -86,3 +88,41 @@ ET.SubElement(provider,'meta-data',{a+'name':'android.support.FILE_PROVIDER_PATH
 (res/'xml').mkdir(exist_ok=True)
 (res/'xml/upgrade_paths.xml').write_text('<paths><cache-path name="upgrades" path="upgrades/"/></paths>')
 tree.write(path,encoding='utf-8',xml_declaration=True)
+
+for xml in root.glob('src/*/res/values*/*.xml'):
+    lines = xml.read_text().splitlines(keepends=True)
+    if any('PattNG' in line for line in lines):
+        xml.write_text(''.join(line.replace('PattNG','vmessprotocol')
+            if 'name="app_name"' in line or 'name="notification_channel' in line else line
+            for line in lines))
+scanner=src/'ui/mobile/ScannerActivity.kt'
+replace(scanner,'        observeViewModel()\n        startScan()', '''        observeViewModel()
+        if (intent.getBooleanExtra("gallery",false)) {
+            if (savedInstanceState==null) showFileChooser()
+        } else startScan()''')
+replace(scanner,'if (uri != null) viewModel.decodeQrCodeFromUri(uri, contentResolver)',
+        'if (uri != null) viewModel.decodeQrCodeFromUri(uri, contentResolver) else finish()')
+core=src/'core/CoreServiceManager.kt'
+# Guard owns reset-on-read outbound counters, including when the screen is off.
+data=core.read_text()
+assert data.count('NotificationManager.startSpeedNotification()')==2
+core.write_text(data.replace('NotificationManager.startSpeedNotification()', 'Unit'))
+anchor='fun getRunningServerName() = currentConfig?.remarks.orEmpty()'
+replace(core,anchor,anchor+'''
+    fun vmWarp() = currentConfig?.configType == com.v2ray.ang.enums.EConfigType.AETHER
+    fun vmDelay(): Long {
+        if (!isRunning() || isReloading) return 0L
+        for (fallback in listOf(false,true)) {
+            val ms = runCatching { coreController.measureDelay(SettingsManager.getDelayTestUrl(fallback)) }.getOrNull()
+            if (ms != null && ms > 0L) return ms
+        }
+        return -1L
+    }
+    fun vmRecover() {
+        val monitor = networkMonitor ?: return
+        if (com.v2ray.ang.brand.Guard.running() && com.v2ray.ang.brand.Membership.allowed() &&
+            claimReload(monitor)) reloadCore(monitor)
+    }
+''')
+replace(vpn,'        if (!tryLockStart()) {','''        com.v2ray.ang.handler.MmkvManager.encodeSettings(com.v2ray.ang.AppConfig.PREF_SPEED_ENABLED,true)
+        if (!tryLockStart()) {''')

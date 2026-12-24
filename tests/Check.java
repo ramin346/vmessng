@@ -31,6 +31,9 @@ class Check {
         for (String bad : new String[]{u+"?x=1",u+"#frag",u+"/info",u+"%2f",u+"/../abc",
                 u.replace("https","http"),u.replace(".com",".com.evil"),u.replace("8880","443"),
                 u.replace("://","://user@"),u.replace("sub","dashboard"),null}) assert !valid(bad);
+        assert sum(11,19)==30 && sum(Long.MAX_VALUE,1)==Long.MAX_VALUE;
+        assert !active("active",sum(11,19),30,0,0);
+        assert active("active",sum(11,18),30,0,0);
         assert active("active",1,2,12,11);
         assert active("active",2,0,0,99);
         assert !active("active",2,2,0,99);

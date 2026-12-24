@@ -2,6 +2,7 @@ package com.v2ray.ang.brand
 
 import android.content.Intent
 import android.net.Uri
+import com.v2ray.ang.ui.mobile.ScannerActivity
 import android.net.VpnService
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,6 +48,17 @@ fun Home(host:MainActivity) {
     var update by remember { mutableStateOf(Updates.next()) }
     var updating by remember { mutableStateOf(false) }
     var appMessage by remember { mutableStateOf("") }
+    val scanner=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if(result.resultCode==android.app.Activity.RESULT_OK) {
+            val link=SubFormat.clean(result.data?.getStringExtra(ScannerActivity.SCAN_RESULT).orEmpty()).removeSuffix("/")
+            input=if(Policy.valid(link)) link else ""
+            message=if(input.isEmpty()) "کد اشتراک vmessprotocol معتبر نیست" else "برای تأیید، دریافت اشتراک را بزن"
+            editing=true
+        }
+    }
+    fun scan(gallery:Boolean) {
+        scanner.launch(Intent(host,ScannerActivity::class.java).putExtra("gallery",gallery))
+    }
     val vpn=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if(it.resultCode==android.app.Activity.RESULT_OK && Membership.allowed()) LauncherManager.startService(host)
         else message="مجوز VPN یا اعتبار اشتراک را بررسی کن"
@@ -201,11 +213,15 @@ fun Home(host:MainActivity) {
                                         OutlinedTextField(input,{input=it},singleLine=true,enabled=!busy && !running,
                                             visualTransformation=PasswordVisualTransformation(),label={ Text("لینک اشتراک") },
                                             shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth())
+                                        Row {
+                                            TextButton(onClick={scan(false)},enabled=!busy && !running) { Text("اسکن QR") }
+                                            TextButton(onClick={scan(true)},enabled=!busy && !running) { Text("از گالری") }
+                                        }
                                     }
                                     Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically) {
                                         Button(enabled=!busy && (!editing || !running),onClick={ refresh(manual=true) },
                                             contentPadding=PaddingValues(horizontal=14.dp)) {
-                                            Text(if(rows.isEmpty()) "دریافت اشتراک" else "↻  آپدیت ساب",fontSize=13.sp)
+                                            Text(if(rows.isEmpty() || editing) "دریافت اشتراک" else "↻  آپدیت ساب",fontSize=13.sp)
                                         }
                                         if(rows.isNotEmpty() && !running) TextButton(enabled=!busy,onClick={
                                             input=""; editing=!editing
@@ -238,13 +254,14 @@ fun Home(host:MainActivity) {
                                 }.padding(horizontal=14.dp,vertical=11.dp),verticalAlignment=Alignment.CenterVertically) {
                                     Box(Modifier.size(34.dp).clip(CircleShape).background(if(chosen) Color.White.copy(.21f) else Blue.copy(.09f)),
                                         contentAlignment=Alignment.Center) {
-                                        Text(if(chosen) "✓" else if(p.configType.name=="AETHER") "W" else "V",
+                                        Text(if(chosen) "✓" else "V",
                                             color=if(chosen) Color.White else Blue,fontWeight=FontWeight.Bold)
                                     }
                                     Column(Modifier.weight(1f).padding(horizontal=11.dp)) {
                                         Text(p.remarks, color=if(chosen) Color.White else Ink,maxLines=2,
                                             overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold,fontSize=16.sp)
-                                        Text(if(p.configType.name=="AETHER") "WARP  ·  MASQUE" else p.configType.name,
+                                        val subtitle=if(p.configType.name=="AETHER") p.description.orEmpty() else p.configType.name
+                                        if(subtitle.isNotBlank()) Text(subtitle,
                                             color=if(chosen) Color.White.copy(.8f) else Fog,fontSize=11.sp)
                                     }
                                     PingBadge(delays[id],chosen,testing)
@@ -262,8 +279,22 @@ fun Home(host:MainActivity) {
                     }
                     Glass(Modifier.padding(vertical=8.dp)) {
                         Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
-                                Text(if(running) "متصل" else "قطع",color=if(running) Mint else Fog,fontWeight=FontWeight.Bold,fontSize=13.sp)
+                            Column(Modifier.weight(1f).clickable(enabled=running) { Guard.probe() }.padding(horizontal=6.dp)) {
+                                val ms=remember(now,running) { if(running) Guard.ping() else 0L }
+                                val state=when {
+                                    !running -> "قطع"
+                                    ms<0 -> "بدون پاسخ اینترنت"
+                                    ms==0L -> "متصل · تست پینگ…"
+                                    ms>350 -> "متصل · ضعیف · $ms ms"
+                                    else -> "متصل · $ms ms"
+                                }
+                                Text(state,color=when {
+                                    ms<0 -> Coral
+                                    ms>350 -> Color(0xFF905900)
+                                    ms>0 -> Mint
+                                    else -> Fog
+                                },fontWeight=FontWeight.Bold,fontSize=13.sp)
+                                if(running) Text(remember(now){ Guard.traffic() },fontSize=11.sp,color=Ink)
                                 Text(rows.find { it.first==selected }?.second?.remarks ?: "انتخاب سرور",color=Ink,
                                     maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=14.sp)
                             }

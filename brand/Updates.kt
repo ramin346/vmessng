@@ -15,7 +15,7 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 object Updates {
-    const val VERSION="v2.4.8-beta.4"
+    const val VERSION="v2.4.8-beta.5"
     private const val REPO="ramin346/vmessng"
     private const val CACHE="update.next"
     private val download=Control.client.newBuilder().followRedirects(true)

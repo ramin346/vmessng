@@ -48,9 +48,23 @@ fun Glass(modifier:Modifier=Modifier,selected:Boolean=false,content:@Composable 
 
 @Composable
 fun Usage(a:Account,now:Long) {
-    val low=Policy.lowVolume(a.used,a.limit)
+    val warp=a.warp
+    val total=Policy.sum(a.used,warp)
+    val low=Policy.lowVolume(total,a.limit)
+    fun size(n:Long)=if(n<1073741824) "%.1f MB".format(n/1048576.0) else "%.2f GB".format(n/1073741824.0)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        for((name,value) in listOf("اشتراک" to a.used,Control.option("warpLabel","وارپ").take(22) to warp)) {
+            Column(Modifier.weight(1f).background(Blue.copy(.07f),RoundedCornerShape(16.dp)).padding(12.dp)) {
+                Text(name,color=Fog,fontSize=12.sp)
+                Text(size(value),color=Ink,fontSize=17.sp,fontWeight=FontWeight.Bold)
+            }
+        }
+    }
+    Text("مجموع مصرف   "+size(total)+if(a.limit>0L) "   از   "+size(a.limit) else "",
+        Modifier.padding(vertical=9.dp),color=if(low) Coral else Ink,fontSize=13.sp)
+    if(Control.option("meterUrl").isBlank()) Text("مصرف وارپ فقط روی این دستگاه",color=Fog,fontSize=11.sp)
     val soon=Policy.lowTime(a.expiry,now)
-    val left=(a.limit-a.used).coerceAtLeast(0)
+    val left=(a.limit-total).coerceAtLeast(0)
     val days=((a.expiry-now+86399)/86400).coerceAtLeast(0)
     val volume=when {
         a.limit==0L -> "نامحدود"
@@ -74,7 +88,7 @@ fun Usage(a:Account,now:Long) {
         Box(Modifier.fillMaxWidth().height(7.dp).clip(CircleShape).background(Ink.copy(.09f))) {
             Box(Modifier.fillMaxHeight().fillMaxWidth((left.toFloat()/a.limit).coerceIn(0f,1f))
                 .background(if(low) Brush.horizontalGradient(listOf(Coral,Color(0xFFFF6067)))
-                    else Brush.horizontalGradient(listOf(Blue,Color(0xFF12BCCC)))))
+                    else Brush.horizontalGradient(listOf(Blue,Color(0xFF8056EC)))))
         }
     }
     if(!a.active() || low || soon) {
