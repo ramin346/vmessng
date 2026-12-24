@@ -1,0 +1,14 @@
+name: Android
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: patterniha/PattNG
+          ref: 5f9c8a7b66ff96ac9ae6406ad0c62bbe9ce5ba84
+          persist-credentials: false
+      - run: test -f V2rayNG/app/build.gradle.kts
