@@ -1,0 +1,44 @@
+name: Verify Beta 3 clean installation
+on:
+  push:
+    branches: [qa/beta3-install]
+    paths: [.github/workflows/install-check.yml]
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 35]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Inspect published Beta 3 packages
+        run: |
+          set -euo pipefail
+          url=https://github.com/ramin346/vmessng/releases/download/v2.4.8-beta.3
+          curl -fsSL --retry 3 "$url/SHA256SUMS" -o SHA256SUMS
+          bin=$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)")
+          for abi in universal arm64-v8a; do
+            apk="vmessprotocol_2.4.8-beta.3_$abi.apk"
+            curl -fsSL --retry 3 "$url/$apk" -o "$apk"
+            "$bin/apksigner" verify --verbose --print-certs "$apk"
+            "$bin/aapt" dump badging "$apk" | grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:|launchable-activity:|uses-split:)'
+            stat -c '%n %s' "$apk"
+          done
+          sha256sum -c SHA256SUMS
+      - name: Allow hosted runner to use KVM
+        run: sudo chown "$USER" /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disk-size: 4096M
+          script: |
+            adb install --no-streaming vmessprotocol_2.4.8-beta.3_universal.apk
+            adb shell pm path com.vmessprotocol.app
+            adb shell am start -W -n com.vmessprotocol.app/com.v2ray.ang.ui.mobile.main.MainActivity
+            sleep 4
+            adb shell pidof com.vmessprotocol.app
