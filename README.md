@@ -12,7 +12,7 @@
 
 ## Build and verification
 
-The repository contains changes to [PattNG](https://github.com/patterniha/PattNG/tree/5f9c8a7b66ff96ac9ae6406ad0c62bbe9ce5ba84), based on [v2rayNG](https://github.com/2dust/v2rayNG). Source and native dependencies are checked out at build time. The Android workflow adapts PattNG's build steps. Upstream copyright and license notices apply. Preserve these, the corresponding sources and build instructions when redistributing. No production signing material is used.
+The repository contains changes to [PattNG](https://github.com/patterniha/PattNG/tree/5f9c8a7b66ff96ac9ae6406ad0c62bbe9ce5ba84), based on [v2rayNG](https://github.com/2dust/v2rayNG). Source and native dependencies are checked out at build time. The Android workflow adapts PattNG's build steps. Upstream copyright and license notices apply. Preserve these, the corresponding sources and build instructions when redistributing. Signing keys are not stored in this source tree.
 
 Run `bash tests/check.sh` with a JDK. To inspect the merged source on a fresh checkout:
 
@@ -35,3 +35,12 @@ See [Actions](https://github.com/ramin346/vmessng/actions/workflows/android.yml)
 - اپ هنگام اجرا، با دکمه آپدیت ساب و در کار دوره‌ای تنظیمات را از گیت‌هاب دریافت می‌کند. هنگام قطع شبکه یا نامعتبر بودن تنظیمات، آخرین تنظیمات معتبر باقی می‌ماند. تغییر WARP پس از همگام‌سازی موفق ساب روی اتصال بعدی اعمال می‌شود.
 - ساب تقریباً هر ساعت با WorkManager بروزرسانی می‌شود. صرفه‌جویی باتری یا نبود اینترنت می‌تواند آن را به تأخیر بیندازد. قرمز یعنی حداکثر سه روز یا ده درصد حجم باقی مانده است.
 - برنامه نسخه‌های جدید همین مخزن، از جمله بتا، را بررسی می‌کند. دانلود خودکار روی شبکه بدون محدودیت حجم است. نصب به تأیید کاربر نیاز دارد. نسخه جدید باید دارای شماره نسخه بالاتر، امضای یکسان و هش منطبق با فایل انتشار باشد.
+
+## Beta 5
+
+برای ورود از دوربین یا عکس QR، گزینهٔ تغییر اشتراک را بزنید. پس از اسکن، دریافت اشتراک را تأیید کنید. با لمس وضعیت اتصال، تأخیر مسیر فعال مجدداً اندازه‌گیری می‌شود. پس از سه تست ناموفق، برنامه برای بازیابی اتصال تلاش می‌کند.
+
+- عنوان پروفایل‌های وارپ مستقیماً از name، توضیح اختیاری از subtitle و عنوان کارت از warpLabel می‌آید.
+- مصرف اصلی آخرین مقدار پنل است. مجموع آن با ترافیک ارسالی و دریافتی وارپ، هر دو نوع اتصال را در همین برنامه محدود می‌کند. پنل تغییر نمی‌کند. مصرف اصلی و مصرف سایر گوشی‌ها با تأخیر گزارش می‌شوند. کنترل محلی تقریباً هر ثانیه انجام می‌شود.
+- [نصب VPS](backend/README.md) برای همگام‌سازی است. تا وقتی meterUrl خالی است، مصرف وارپ فقط روی گوشی ذخیره می‌شود و با پاک‌کردن دادهٔ اپ از دست می‌رود. پس از فعال‌سازی، مصرف محلی دوره در اولین همگام‌سازی ارسال می‌شود. ارسال مجدد هنگام بررسی اشتراک، تقریبا هر پنج دقیقه و هنگام قطع اتصال انجام می‌شود. توقف اجباری ممکن است مانع ارسال آخرین گزارش شود.
+- شناسهٔ دوره از لینک و تفاضل lifetime_used_traffic و used_traffic محاسبه می‌شود. تغییر این تفاضل یا لینک دورهٔ جدید می‌سازد. اگر پنل مقدار مادام‌العمر ندهد، با همان لینک تمدید به‌تنهایی شمارندهٔ وارپ را صفر نمی‌کند. قبل از توزیع این رفتار را روی پنل خود تست کنید.

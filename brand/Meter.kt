@@ -9,6 +9,7 @@ import java.security.MessageDigest
 import java.util.UUID
 
 object Meter {
+    class Offline:java.io.IOException()
     fun id(link:String, cycle:Long):String =
         MessageDigest.getInstance("SHA-256").digest("vm5:$cycle:$link".toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -42,7 +43,7 @@ object Meter {
                 check(DB.encodeSettings("other.$id",maxOf(others(id),other)))
             }
         } catch(_:Exception) {
-            throw java.io.IOException("meter unavailable")
+            throw Offline()
         }
     }
 }

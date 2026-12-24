@@ -68,6 +68,7 @@ object Membership {
 
     fun explain(e:Exception):String = when(e) {
         is Problem -> e.notice
+        is Meter.Offline -> "ارتباط با سرور آمار برقرار نشد. دوباره امتحان کن."
         is Temporary -> "پنل موقتاً پاسخ نداد (HTTP ${e.code}). کمی بعد دوباره امتحان کن."
         is java.net.UnknownHostException -> "نام سرور اشتراک پیدا نشد (DNS). اینترنت دیگری را امتحان کن."
         is javax.net.ssl.SSLException -> "اتصال امن به پنل برقرار نشد (TLS). تاریخ گوشی و گواهی پنل را بررسی کن."
@@ -128,7 +129,9 @@ object Membership {
             throw Problem(if(raw.startsWith("<")) "پنل به‌جای وضعیت اشتراک صفحه وب فرستاد (S01)."
                 else "فرمت وضعیت یا تاریخ اشتراک قابل خواندن نیست (S02).")
         }
-        if(account.active()) Meter.sync(account.meterId)
+        if(account.active()) {
+            Meter.sync(account.meterId)
+        } else runCatching { Meter.sync(account.meterId) }
         return account
     }
 

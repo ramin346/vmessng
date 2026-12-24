@@ -109,6 +109,10 @@ assert data.count('NotificationManager.startSpeedNotification()')==2
 core.write_text(data.replace('NotificationManager.startSpeedNotification()', 'Unit'))
 anchor='fun getRunningServerName() = currentConfig?.remarks.orEmpty()'
 replace(core,anchor,anchor+'''
+    private val vmStatsLock = Any()
+    fun vmTraffic() = synchronized(vmStatsLock) {
+        if (isReloading) emptyList() else queryAllOutboundTrafficStats()
+    }
     fun vmWarp() = currentConfig?.configType == com.v2ray.ang.enums.EConfigType.AETHER
     fun vmDelay(): Long {
         if (!isRunning() || isReloading) return 0L
@@ -121,8 +125,17 @@ replace(core,anchor,anchor+'''
     fun vmRecover() {
         val monitor = networkMonitor ?: return
         if (com.v2ray.ang.brand.Guard.running() && com.v2ray.ang.brand.Membership.allowed() &&
-            claimReload(monitor)) reloadCore(monitor)
+            !isReloading) monitor.vmRetry()
     }
 ''')
 replace(vpn,'        if (!tryLockStart()) {','''        com.v2ray.ang.handler.MmkvManager.encodeSettings(com.v2ray.ang.AppConfig.PREF_SPEED_ENABLED,true)
         if (!tryLockStart()) {''')
+
+monitor=src/'service/NetworkMonitor.kt'
+replace(monitor,'    private fun scheduleHandover(network: Network) {','''    fun vmRetry() {
+        gate.runClaimed({ claimHandover(this) }) { onHandover(this) }
+    }
+
+    private fun scheduleHandover(network: Network) {''')
+core.write_text(core.read_text().replace('coreController.stopLoop()',
+    'synchronized(vmStatsLock) { coreController.stopLoop() }'))

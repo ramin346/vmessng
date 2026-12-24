@@ -8,3 +8,4 @@ local.properties
 build/
 source/
 __pycache__/
+backend/data/

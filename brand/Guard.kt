@@ -35,7 +35,7 @@ object Guard {
         var up=0L
         var down=0L
         val warp=Core.vmWarp()
-        val stats=runCatching { Core.queryAllOutboundTrafficStats() }.getOrElse { return false }
+        val stats=runCatching { Core.vmTraffic() }.getOrElse { return false }
         for(s in stats) {
             if(s.tag==AppConfig.TAG_DIRECT || s.tag==AppConfig.TAG_BLOCKED || s.tag==AppConfig.TAG_EXIT_NODE) continue
             when(s.direction) {
@@ -94,8 +94,10 @@ object Guard {
                     withContext(Dispatchers.Main) { stop() }
                     break
                 }
-                ensureActive()
-                DB.encodeSettings(HEARTBEAT,clock())
+                synchronized(Guard) {
+                    ensureActive()
+                    DB.encodeSettings(HEARTBEAT,clock())
+                }
             }
         }
     }
