@@ -1,0 +1,60 @@
+"""Apply to a fresh checkout of patterniha/PattNG at the revision in android.yml."""
+import shutil
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+root = Path(sys.argv[1]).resolve() / 'V2rayNG/app'
+main = root/'src/main'
+src = main/'java/com/v2ray/ang'
+brand = Path(__file__).resolve().parent/'brand'
+shutil.copytree(brand, src/'brand', dirs_exist_ok=True)
+
+def replace(path, before, after):
+    data = path.read_text()
+    if data.count(before) != 1:
+        raise ValueError(f'Upstream mismatch at {path}, expected one {before!r}')
+    path.write_text(data.replace(before,after))
+
+replace(root/'build.gradle.kts','"com.patterniha.pattng"','"com.vmessprotocol.app"')
+replace(root/'build.gradle.kts','"PattNG_${versionName}', '"vmessprotocol_${versionName}')
+replace(main/'res/values/strings.xml','name="app_name" translatable="false">PattNG<',
+        'name="app_name" translatable="false">vmessprotocol<')
+replace(src/'handler/AngConfigManager.kt','private fun parseConfig(', 'internal fun parseConfig(')
+home = src/'ui/mobile/main/MainActivity.kt'
+replace(home,'MainContent(mainViewModel, ::handleMainAction, ::navigateTo)','com.v2ray.ang.brand.Home(this)')
+replace(home,'val destination = televisionDestination()', 'val destination: android.content.Intent? = null')
+vpn = src/'service/CoreVpnService.kt'
+replace(vpn,'        if (!tryLockStart()) {','''        if (!com.v2ray.ang.brand.Membership.allowed()) {
+            stopAllService()
+            return START_NOT_STICKY
+        }
+        if (!tryLockStart()) {''')
+replace(vpn,'        RootLanSharing.startClientSharing(this)',
+        '        com.v2ray.ang.brand.Guard.begin { stopAllService() }')
+replace(vpn,'private fun stopAllService(isForced: Boolean = true) {',
+        '''private fun stopAllService(isForced: Boolean = true) {
+        com.v2ray.ang.brand.Guard.end()''')
+
+android = 'http://schemas.android.com/apk/res/android'
+ET.register_namespace('android',android)
+ET.register_namespace('tools','http://schemas.android.com/tools')
+a = '{'+android+'}'
+path = main/'AndroidManifest.xml'
+tree = ET.parse(path)
+app = tree.find('application')
+app.set(a+'allowBackup','false')
+for e in list(app):
+    name = e.get(a+'name','')
+    if e.tag == 'activity' and name.startswith('.'):
+        if name != '.ui.mobile.main.MainActivity':
+            app.remove(e)
+        else:
+            for meta in e.findall('meta-data'):
+                e.remove(meta)
+    elif name.startswith('.receiver.') or name in {
+        '.service.QSTileService','.service.CoreRootService','.service.CoreProxyOnlyService',
+        '.service.SubscriptionUpdateService','.service.CoreTestService'}:
+        app.remove(e)
+assert [e.get(a+'name') for e in app.findall('activity') if e.get(a+'exported')=='true']==['.ui.mobile.main.MainActivity']
+tree.write(path,encoding='utf-8',xml_declaration=True)
