@@ -70,6 +70,9 @@ sealed class Engine:IDisposable
         foreach(var a in args)psi.ArgumentList.Add(a);
         var p=Process.Start(psi)??throw new IOException();children.Add(p);
         if(!Win.AssignProcessToJobObject(Win.Job,p.Handle))throw new IOException();
+        if(Environment.GetCommandLineArgs().Contains("--check")){
+            p.OutputDataReceived+=(_,e)=>{if(e.Data!=null)File.AppendAllText("test-core.log",e.Data+"\n");};
+        }
         p.BeginOutputReadLine();p.BeginErrorReadLine();return p;
     }
     public static string[] Args(JsonNode w,int port){
@@ -145,7 +148,11 @@ sealed class Engine:IDisposable
                 await Task.Delay(120,ct);
                 try{
                     var data=JsonNode.Parse(await client.GetStringAsync("proxies/VM_ROUTE",ct))!;
-                    if(socks==0 && (data["all"] is not JsonArray all || all.Count==0 || data["now"]?.ToString()=="COMPATIBLE"))continue;
+                    if(socks==0 && (data["all"] is not JsonArray all || all.Count==0 || string.IsNullOrEmpty(data["now"]?.ToString()) || data["now"]?.ToString()=="COMPATIBLE"))continue;
+                    if(!tun){
+                        using var ready=new TcpClient();
+                        try{await ready.ConnectAsync(IPAddress.Loopback,port,ct);}catch(SocketException){continue;}
+                    }
                     return port;
                 }catch(HttpRequestException){}
             }

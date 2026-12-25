@@ -36,8 +36,11 @@ jobs:
       - name: Check subscriptions, quota and proxy traffic
         run: |
           cd package
+          1..3 | ForEach-Object {
           $p=Start-Process .\vmessprotocol.exe -ArgumentList '--check' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { if(Test-Path check.txt){Get-Content check.txt}; throw "Test failed $($p.ExitCode)" }
+          if ($p.ExitCode -ne 0) { if(Test-Path check.txt){Get-Content check.txt}; if(Test-Path test-core.log){Get-Content test-core.log}; throw "Test failed $($p.ExitCode)" }
+          }
+          Remove-Item test-core.log -ErrorAction SilentlyContinue
       - name: Exercise the WPF window
         run: |
           cd package

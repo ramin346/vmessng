@@ -27,14 +27,21 @@ static class Check
             var request=await Read(4);
             await Read(request[3] switch{1=>4,4=>16,_=>(await Read(1))[0]});await Read(2);
             await s.WriteAsync(new byte[]{5,0,0,1,127,0,0,1,12,12});
-            using var reader=new StreamReader(s);
+            using var reader=new StreamReader(s,leaveOpen:true);
             while(!string.IsNullOrEmpty(await reader.ReadLineAsync(cts.Token))){}
             await s.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"));
+            socket.Client.Shutdown(SocketShutdown.Send);
+            await Task.Delay(400);
         });
         using var mock=new Engine(new Profile("test","socks5","socks5://127.0.0.1:"+port+"#demo"));
         await mock.Open(false,"",cts.Token);
         using var client=new HttpClient(new HttpClientHandler{Proxy=new WebProxy("http://127.0.0.1:"+mock.Port)});
-        Require(await client.GetStringAsync("http://example.org/test",cts.Token)=="hello");
+        try{
+            Require(await client.GetStringAsync("http://192.0.2.1/test",cts.Token)=="hello");
+        }catch{
+            if(service.IsFaulted)await service;
+            throw;
+        }
         await service;
         await Task.Delay(1200);
         var delta=await mock.Delta();Require(delta.up>0 && delta.down>0);
