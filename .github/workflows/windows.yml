@@ -1,17 +1,27 @@
-name: Windows dependency check
+name: Windows x64
 on:
   push:
     branches: [windows]
 permissions:
   contents: read
 jobs:
-  inspect:
-    runs-on: ubuntu-latest
+  build:
+    runs-on: windows-2025
     steps:
-      - run: |
-          for repo in patterniha/Aether CluvexStudio/Aether MetaCubeX/mihomo patterniha/PattN; do
-            gh api repos/$repo/releases --jq '.[0:3][]|.tag_name, (.assets[]|select(.name|test("win.*(amd64|x64|x86_64)";"i"))|[.name,.digest])' | head -30 || true
-          done
-          gh api repos/patterniha/PattN/contents/ --jq '.[].name' | grep -i aether || true
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check cores
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 https://github.com/patterniha/Aether/releases/download/v2.5.4/aether-windows-x86_64.zip -o a.zip
+          if ((Get-FileHash a.zip).Hash -ne '623521d52c60d87ab06b9485d7ab9ac506c6b8c48e1c9420a958ce5b6715b5c2') {throw 'invalid Aether'}
+          Expand-Archive a.zip a
+          Get-ChildItem a -Recurse -Name
+          $exe = (Get-ChildItem a -Filter '*.exe' -Recurse | Select-Object -First 1).FullName
+          & $exe --help
+          curl.exe -fsSL --retry 3 https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip -o m.zip
+          (Get-FileHash m.zip).Hash
+          Expand-Archive m.zip m
+          Get-ChildItem m -Name
+          Get-Command iscc -ErrorAction SilentlyContinue
