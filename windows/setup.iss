@@ -21,4 +21,4 @@ Name: "{autodesktop}\vmessprotocol"; Filename: "{app}\vmessprotocol.exe"
 [Run]
 Filename: "{app}\vmessprotocol.exe"; Description: "Launch vmessprotocol"; Flags: nowait postinstall skipifsilent
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "vmessprotocol"; Flags: dontcreatekey uninstallDeleteValue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "vmessprotocol"; Flags: uninsdeletevalue

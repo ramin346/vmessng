@@ -36,6 +36,10 @@ public partial class Main:Window,IDisposable
         tray.ContextMenuStrip.Items.Add("خروج",null,(_,_)=>{exiting=true;Close();});
         Closing+=(_,e)=>{
             if(!exiting&&Tray.IsChecked==true){e.Cancel=true;Hide();return;}
+            if(engine!=null){
+                e.Cancel=true;exiting=true;timer.Stop();
+                Dispatcher.BeginInvoke(new Action(async ()=>{await Stop();Close();}));return;
+            }
             exiting=true;operation?.Cancel();timer.Stop();
         };
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized&&Tray.IsChecked==true)Hide();};
@@ -159,7 +163,10 @@ public partial class Main:Window,IDisposable
             Message.Text="";return plan.Active;
         }catch(Exception ex){
             bool deny=ex is HttpRequestException {StatusCode:HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.Gone or HttpStatusCode.NotFound} or InvalidDataException or JsonException;
-            if(same&&deny){await Stop();account=null;}
+            if(same&&deny){
+                await Stop();account=null;rows.Clear();Bind(null);
+                Paid.Text=Warp.Text=Days.Text=Total.Text="—";LeftText.Text="اعتبار اشتراک را بررسی کن";Fill.Width=0;
+            }
             Message.Text=deny?"اعتبار لینک یا پاسخ اشتراک را بررسی کن":"دریافت اشتراک یا آمار ناموفق بود. اینترنت را بررسی کن.";
             verifyAt=Store.Now+60;if(full)syncAt=Store.Now+300;
             return false;
@@ -167,7 +174,7 @@ public partial class Main:Window,IDisposable
     }
     async void TestClick(object s,RoutedEventArgs e){
         if(testing){operation?.Cancel();return;}
-        if(!await Refresh(LinkValue,false))return;
+        if(!await Refresh(LinkValue,false)||exiting)return;
         testing=busy=true;
         using var c=operation=new CancellationTokenSource();Ui();
         using var pool=new SemaphoreSlim(4);using var warp=new SemaphoreSlim(1);
@@ -206,6 +213,7 @@ public partial class Main:Window,IDisposable
             c.Token.ThrowIfCancellationRequested();
             if(account?.Active!=true)throw new IOException();
             if(!tun)Win.Enable(next.Port);
+            retryAt=Math.Max(retryAt,Store.Now+10);
             Store.State["selected"]=Id(row);Store.State["tun"]=tun?"1":"";Store.State["filter"]=Filter.Text;Store.Save();
             started=Store.Now;rateAt=Environment.TickCount64;errors=failures=0;engine=next;
             Health.Content="متصل · بررسی…";_ = Probe();
@@ -236,7 +244,10 @@ public partial class Main:Window,IDisposable
             old.Dispose();Traffic.Text="↓ 0 KB/s      ↑ 0 KB/s     00:00:00";
             busy=prior;Draw();Ui();
         }
-        if(account!=null)_=Send(account.Id);
+        if(account!=null){
+            var report=Send(account.Id);
+            if(exiting)await Task.WhenAny(report,Task.Delay(2500));
+        }
     }
     async Task Send(string id){try{await Store.Report(id);}catch{Message.Text="ارسال آمار در بررسی بعدی تکرار می‌شه";}}
     async void HealthClick(object s,RoutedEventArgs e)=>await Probe();

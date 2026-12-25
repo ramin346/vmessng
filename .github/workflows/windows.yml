@@ -48,6 +48,7 @@ jobs:
         run: |
           Remove-Item package/*.pdb -ErrorAction SilentlyContinue
           Copy-Item windows/README.md package
+          ./windows/Notices.ps1
           mkdir dist
           Compress-Archive package/* dist/vmessprotocol-windows-v1.0.0-beta.1-portable.zip
           iscc windows/setup.iss
@@ -63,3 +64,38 @@ jobs:
         with:
           name: windows-verified
           path: dist/*
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-verified
+      - name: Publish Windows beta and verify public downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: windows-v1.0.0-beta.1
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          curl -fLsS --retry 3 https://codeload.github.com/MetaCubeX/mihomo/tar.gz/refs/tags/v1.19.36 -o mihomo-v1.19.36-source.tar.gz
+          curl -fLsS --retry 3 https://codeload.github.com/patterniha/Aether/tar.gz/refs/tags/v2.5.4 -o aether-v2.5.4-source.tar.gz
+          sha256sum *.tar.gz >> SHA256SUMS
+          cat > notes.md << 'END'
+          نسخهٔ آزمایشی ویندوز ۱۰ و ۱۱ مخصوص x64. برای نصب فایل setup.exe را بگیرید یا نسخهٔ portable.zip را کامل استخراج کنید. فایل‌های دیگر مربوط به سورس و بررسی صحت دانلود هستند.
+
+          ورود با لینک اشتراک یا عکس QR، حالت پراکسی سیستم، سینی ویندوز، پینگ و مرتب‌سازی، آمار و محدودیت مصرف در اپ. TUN به دسترسی مدیر نیاز دارد. مصرف وارپ تا زمان فعال شدن سرور آمار روی همین دستگاه است.
+
+          تست نصب و اجرای رابط و عبور ترافیک محلی روی ویندوز انجام شده است. اتصال به پنل واقعی، TUN و وارپ در شبکهٔ مشتری نیاز به تست دارند. فایل‌ها امضای Authenticode ندارند.
+
+          [راهنما و سورس](https://github.com/ramin346/vmessng/tree/windows-v1.0.0-beta.1/windows)
+          END
+          gh release create "$TAG" *.exe *.zip *.tar.gz SHA256SUMS --prerelease --target "$GITHUB_SHA" --title "vmessprotocol Windows 1.0 Beta 1 · x64" --notes-file notes.md
+          for f in *.exe *.zip SHA256SUMS; do
+            curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GH_REPO/releases/download/$TAG/$f" -o check.bin
+            cmp "$f" check.bin
+          done

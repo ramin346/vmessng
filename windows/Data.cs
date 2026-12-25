@@ -64,7 +64,9 @@ static class Store
     static async Task<string> Read(string link,string suffix){
         if(!Valid(link)) throw new InvalidDataException();
         var url=link+suffix;
-        using var r=await Net.GetAsync(url);
+        using var request=new HttpRequestMessage(HttpMethod.Get,url);
+        request.Headers.Accept.ParseAdd(suffix is "/info" or "/raw"?"application/json":"*/*");
+        using var r=await Net.SendAsync(request);
         if((int)r.StatusCode is >=300 and <400 && r.Headers.Location is {} to && new Uri(new Uri(url),to).AbsoluteUri==url+"/")
             return await Net.GetStringAsync(url+"/");
         return await r.EnsureSuccessStatusCode().Content.ReadAsStringAsync();
