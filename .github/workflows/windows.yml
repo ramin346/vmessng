@@ -17,11 +17,24 @@ jobs:
           curl.exe -fsSL --retry 3 https://github.com/patterniha/Aether/releases/download/v2.5.4/aether-windows-x86_64.zip -o a.zip
           if ((Get-FileHash a.zip).Hash -ne '623521d52c60d87ab06b9485d7ab9ac506c6b8c48e1c9420a958ce5b6715b5c2') {throw 'invalid Aether'}
           Expand-Archive a.zip a
-          Get-ChildItem a -Recurse -Name
-          $exe = (Get-ChildItem a -Filter '*.exe' -Recurse | Select-Object -First 1).FullName
-          & $exe --help
           curl.exe -fsSL --retry 3 https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip -o m.zip
-          (Get-FileHash m.zip).Hash
+          if ((Get-FileHash m.zip).Hash -ne 'A8D1ED596CF647BCC6075A4B277C75B5A11335E4C8D894EFC3D663C412F99DA1') {throw 'invalid Mihomo'}
           Expand-Archive m.zip m
-          Get-ChildItem m -Name
-          Get-Command iscc -ErrorAction SilentlyContinue
+          mkdir package
+          Copy-Item (Get-ChildItem a -Filter '*.exe' -Recurse | Select-Object -First 1).FullName package/aether.exe
+          Copy-Item m/mihomo-windows-amd64-v1.exe package/mihomo.exe
+          package/aether.exe --help | Select-String 'masque-sni'
+          package/mihomo.exe -v
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Compile desktop
+        run: |
+          cd windows
+          ./Icon.ps1
+          dotnet publish -c Release -o ../package
+      - name: Check subscriptions, quota and proxy traffic
+        run: |
+          cd package
+          $p=Start-Process .\vmessprotocol.exe -ArgumentList '--check' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { if(Test-Path check.txt){Get-Content check.txt}; throw "Test failed $($p.ExitCode)" }
