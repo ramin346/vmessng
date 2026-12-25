@@ -38,3 +38,28 @@ jobs:
           cd package
           $p=Start-Process .\vmessprotocol.exe -ArgumentList '--check' -Wait -PassThru
           if ($p.ExitCode -ne 0) { if(Test-Path check.txt){Get-Content check.txt}; throw "Test failed $($p.ExitCode)" }
+      - name: Exercise the WPF window
+        run: |
+          cd package
+          $p=Start-Process .\vmessprotocol.exe -ArgumentList '--smoke' -PassThru
+          if (!$p.WaitForExit(45000)) {$p.Kill();throw 'UI timeout'}
+          if ($p.ExitCode -ne 0) { if(Test-Path check.txt){Get-Content check.txt}; throw "UI failed $($p.ExitCode)" }
+      - name: Package portable and installer
+        run: |
+          Remove-Item package/*.pdb -ErrorAction SilentlyContinue
+          Copy-Item windows/README.md package
+          mkdir dist
+          Compress-Archive package/* dist/vmessprotocol-windows-v1.0.0-beta.1-portable.zip
+          iscc windows/setup.iss
+          if ($LASTEXITCODE) {throw 'installer build failed'}
+          $p=Start-Process (Get-ChildItem dist/*.exe).FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($p.ExitCode) {throw 'installer failed'}
+          $exe="$env:LOCALAPPDATA\Programs\vmessprotocol\vmessprotocol.exe"
+          $p=Start-Process $exe -ArgumentList '--smoke' -Wait -PassThru
+          if ($p.ExitCode) {throw 'installed app failed'}
+          Get-ChildItem dist -File | ForEach-Object { ((Get-FileHash $_).Hash.ToLower()+'  '+$_.Name) } | Set-Content sums.txt -Encoding ascii
+          Move-Item sums.txt dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-verified
+          path: dist/*
